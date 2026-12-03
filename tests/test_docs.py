@@ -1,11 +1,13 @@
 # (C) Datadog, Inc. 2020-present
 # All rights reserved
 # Licensed under the Apache license (see LICENSE)
+from html import unescape
 from textwrap import dedent
 from typing import cast
 
 import click
 import pytest
+from markdown import Markdown
 
 from mkdocs_click._docs import _show_options, make_command_docs
 from mkdocs_click._exceptions import MkDocsClickException
@@ -132,7 +134,70 @@ def test_style_invalid():
 
 def test_basic_escape_marker():
     output = "\n".join(make_command_docs("hello", hello_escape_marker))
-    assert output == HELLO_EXPECTED
+    assert output == HELLO_EXPECTED.replace(
+        "Hello, world!", "<pre><code>Hello, world!&#10;</code></pre>"
+    )
+
+
+def test_escape_marker_preserves_literal_help_paragraphs():
+    command = click.Command(
+        "inspect",
+        help=dedent(
+            """\
+            Read the **workspace**.
+
+            \b
+            >>> inspect report.txt
+            ...   summary:    queued
+
+            Then read the *summary*.
+
+            \b
+            <<< done
+
+            \f
+            Private migration notes.
+            """
+        ),
+    )
+    generated = "\n".join(make_command_docs("inspect", command))
+    html = Markdown(extensions=["fenced_code"]).convert(generated)
+    assert "<p>Read the <strong>workspace</strong>.</p>" in html
+    assert "<pre><code>>>> inspect report.txt\n...   summary:    queued\n</code></pre>" in unescape(
+        html
+    )
+    assert "<p>Then read the <em>summary</em>.</p>" in html
+    assert "<pre><code><<< done\n</code></pre>" in unescape(html)
+    assert "<blockquote>" not in html
+    assert "\b" not in html
+    assert "Private migration notes." not in html
+
+
+@pytest.mark.parametrize(
+    ("list_prefix", "list_tag"),
+    [("- project A\n- project B", "ul"), ("1. project A\n2. project B", "ol")],
+)
+def test_escape_marker_after_a_list(list_prefix, list_tag):
+    command = click.Command(
+        "inspect",
+        help=list_prefix + "\n\n\b\n>>> inspect\n    result\n<<< done",
+    )
+    generated = "\n".join(make_command_docs("inspect", command))
+    html = Markdown().convert(generated)
+    assert f"</{list_tag}>\n<pre>" in html
+    assert "<pre><code>>>> inspect\n    result\n<<< done\n</code></pre>" in unescape(html)
+
+
+def test_escape_marker_preserves_a_spaces_only_line():
+    command = click.Command(
+        "inspect",
+        help="Intro.\n\n\b\n>>> inspect\n    \n```\n<result> & totals\n```\n\nContinue reading.",
+    )
+    generated = "\n".join(make_command_docs("inspect", command))
+    html = Markdown(extensions=["fenced_code"]).convert(generated)
+    example = html.split("<pre><code>", 1)[1].split("</code></pre>", 1)[0]
+    assert unescape(example) == ">>> inspect\n    \n```\n<result> & totals\n```\n"
+    assert "<p>Continue reading.</p>" in html
 
 
 def test_truncating_escape_marker():
@@ -148,6 +213,14 @@ def test_truncating_escape_marker_on_new_line():
 def test_basic_ascii_art():
     output = "\n".join(make_command_docs("hello", hello_ascii_art, remove_ascii_art=True))
     assert output == HELLO_EXPECTED
+
+
+def test_remove_ascii_art_stops_at_a_spaces_only_line():
+    command = click.Command("inspect", help="\b\nBanner\n    \nRead the **workspace**.")
+    generated = "\n".join(make_command_docs("inspect", command, remove_ascii_art=True))
+    html = Markdown().convert(generated)
+    assert "Banner" not in html
+    assert "<p>Read the <strong>workspace</strong>.</p>" in html
 
 
 def test_basic_no_options():

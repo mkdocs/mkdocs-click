@@ -142,3 +142,8 @@ Options:
 - `show_hidden`: _(Optional, default: `False`)_ Show commands and options that are marked as hidden.
 - `list_subcommands`: _(Optional, default: `False`)_ List subcommands of a given command. If _attr_list_ is installed,
 add links to subcommands also.
+
+In command docstrings, a paragraph starting with a line containing only `\b`
+renders as a code block, preserving its spacing and line breaks. Set
+`:remove_ascii_art: true` to omit a marked opening paragraph. A `\f` marker
+ends the generated description at that point.
