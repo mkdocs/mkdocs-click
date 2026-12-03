@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import inspect
 from contextlib import ExitStack, contextmanager
+from html import escape
+from itertools import groupby
 from typing import TYPE_CHECKING, cast
 
 import click
@@ -178,22 +180,23 @@ def _make_description(ctx: click.Context, remove_ascii_art: bool = False) -> Ite
     # https://click.palletsprojects.com/en/stable/documentation/#truncating-help-texts
     help_string = help_string.partition("\f")[0]
 
-    if not remove_ascii_art:
-        yield from help_string.splitlines()
-        yield ""
-        return
+    lines = help_string.splitlines()
+    if remove_ascii_art and lines and lines[0].strip() == "\b":
+        end = next((index for index, line in enumerate(lines) if not line.strip()), len(lines))
+        lines = lines[end + 1 :]
 
-    skipped_ascii_art = True
-    for i, line in enumerate(help_string.splitlines()):
-        if skipped_ascii_art is False:
-            if not line.strip():
-                skipped_ascii_art = True
-                continue
-        elif i == 0 and line.strip() == "\b":
-            skipped_ascii_art = False
+    # Click uses empty lines as help paragraph breaks.
+    for _, group in groupby(lines, key=bool):
+        paragraph = list(group)
+        if paragraph[0].strip() != "\b":
+            yield from paragraph
+            continue
 
-        if skipped_ascii_art:
-            yield line
+        code = "\n".join(paragraph[1:])
+        if code:
+            # Keep the HTML on one source line to protect it from Markdown preprocessors.
+            escaped = escape(f"{code}\n", quote=False).replace("\n", "&#10;")
+            yield f"<pre><code>{escaped}</code></pre>"
     yield ""
 
 
